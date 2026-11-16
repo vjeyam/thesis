@@ -33,7 +33,10 @@ env/
 *.ckpt
 *.log
 
-# Large market data arrays (keep ticker and sector CSVs tracked)
+# Data
+*.parquet
+
+# Large market data arrays
 *.npy
 *.npz
 
