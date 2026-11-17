@@ -24,6 +24,7 @@ env/
 .ipynb_checkpoints/
 
 # Generated experiment outputs
+/notebook/
 /results/
 /checkpoints/
 /runs/
