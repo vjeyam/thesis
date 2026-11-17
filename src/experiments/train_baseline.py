@@ -136,56 +136,148 @@ def prepare_stock(df, ticker):
     return stock, sigma
 
 
-def make_sequences(stock, features):
-    values = stock[features].to_numpy(dtype=np.float32)
+def make_sequences(stock, features, train_start=None):
+    """
+    Create historical input sequences for the model.
 
-    dates = stock["trading_date"]
-    target_dates = stock["target_date"]
+    Parameters
+    ----------
+    stock : pd.DataFrame
+        Stock data containing features, labels,
+        trading_date, and target_date.
 
-    # Standardize features using training input observations only
-    train_input_mask = dates <= TRAIN_END
+    features : list
+        Feature columns used by the model.
+
+    train_start : str or None
+        First eligible training date.
+        None uses the full available history.
+
+    Returns
+    -------
+    dict
+        Training, validation, and test sequences.
+    """
+
+    dates = pd.to_datetime(
+        stock["trading_date"]
+    )
+
+    target_dates = pd.to_datetime(
+        stock["target_date"]
+    )
+
+    values = stock[features].to_numpy(
+        dtype=np.float32
+    )
+
+    labels = stock["label"].to_numpy(
+        dtype=np.int64
+    )
+
+    train_mask = target_dates <= TRAIN_END
+
+    if train_start is not None:
+        train_start = pd.Timestamp(train_start)
+
+        train_mask = (
+            train_mask
+            & (target_dates >= train_start)
+        )
+
+    if not train_mask.any():
+        raise ValueError(
+            "No training observations found "
+            "for the selected train_start."
+        )
 
     scaler = StandardScaler()
-    scaler.fit(values[train_input_mask])
 
-    values = scaler.transform(values).astype(np.float32)
+    scaler.fit(values[train_mask])
+
+    values = scaler.transform(
+        values
+    ).astype(np.float32)
 
     if not np.isfinite(values).all():
-        raise ValueError("Non-finite values in input features")
+        raise ValueError(
+            "Non-finite values found after scaling."
+        )
 
-    labels = stock["label"].to_numpy(dtype=np.int64)
+    X = []
+    y = []
+    splits = []
 
-    X, y, splits = [], [], []
-
-    for end in range(SEQUENCE_LENGTH - 1, len(stock)):
+    for end in range(
+        SEQUENCE_LENGTH - 1,
+        len(stock),
+    ):
         start = end - SEQUENCE_LENGTH + 1
-
-        X.append(values[start:end + 1])
-        y.append(labels[end])
 
         target_date = target_dates.iloc[end]
 
+        # Determine which chronological split contains the prediction target.
         if target_date <= TRAIN_END:
             split = "train"
+
         elif target_date <= VAL_END:
             split = "val"
+
         else:
             split = "test"
 
+        # Exclude training examples before the requested training start.
+        if (
+            split == "train"
+            and train_start is not None
+            and target_date < train_start
+        ):
+            continue
+
+        # Do not allow windows to cross outside the selected training-history period.
+        if (
+            split == "train"
+            and train_start is not None
+            and dates.iloc[start] < train_start
+        ):
+            continue
+
+        X.append(
+            values[start:end + 1]
+        )
+
+        y.append(
+            labels[end]
+        )
+
         splits.append(split)
 
-    X = np.asarray(X, dtype=np.float32)
-    y = np.asarray(y, dtype=np.int64)
+    X = np.asarray(
+        X,
+        dtype=np.float32,
+    )
+
+    y = np.asarray(
+        y,
+        dtype=np.int64,
+    )
+
     splits = np.asarray(splits)
 
     result = {}
 
     for split in ["train", "val", "test"]:
         mask = splits == split
-        result[split] = (X[mask], y[mask])
 
         if not mask.any():
-            raise ValueError(f"Empty {split} split")
+            raise ValueError(
+                f"No sequences found for '{split}'."
+            )
+
+        result[split] = (
+            X[mask],
+            y[mask],
+        )
 
     return result
 
@@ -360,7 +452,7 @@ def main():
             # Reset random seed so configurations share the same reproducibility setup
             set_seed(SEED)
 
-            data = make_sequences(stock, features)
+            data = make_sequences(stock, features, train_start=None)
 
             print(f"\nTraining {experiment}...")
 

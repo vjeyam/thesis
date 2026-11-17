@@ -1,4 +1,5 @@
 import copy
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -142,60 +143,105 @@ def train_transformer(data, input_size, seed):
     return model, best_epoch
 
 
-def main():
+def main(
+    data_path=DATA_PATH,
+    results_path=RESULTS_PATH,
+    train_start=None,
+):
     print("Device:", DEVICE)
-    
-    df = pd.read_parquet(DATA_PATH)
-    
+
+    print(
+        "Training period:",
+        f"{train_start or '2017-01-01'} to 2021-12-31"
+    )
+
+    df = pd.read_parquet(data_path)
+
     if "target_date" not in df.columns:
         raise ValueError(
-            "target_date missing. Re-run the updated "
+            "target_date missing. Re-run "
             "merge_market_data.py first."
         )
-        
+
     results = []
-    
+
     for ticker in TICKERS:
+        # The threshold is always calculated
+        # from 2017-2021 training returns.
+        # This keeps movement labels identical
+        # across both training-window experiments.
         stock, sigma = prepare_stock(df, ticker)
-        
+
         print(f"\n===== {ticker} =====")
         print(f"Training sigma: {sigma:.4f}%")
 
         for name, features in EXPERIMENTS.items():
-            # Sequences and train-only scaling are shared across random seeds.
-            data = make_sequences(stock, features)
+
+            # Select full-history or recent-history
+            # training sequences.
+            data = make_sequences(
+                stock,
+                features,
+                train_start=train_start,
+            )
+
+            X_train, y_train = data["train"]
+            X_val, y_val = data["val"]
+
+            print(
+                f"\n{name}: "
+                f"{len(X_train)} training sequences, "
+                f"{len(X_val)} validation sequences"
+            )
 
             for seed in SEEDS:
                 model, best_epoch = train_transformer(
-                    data, len(features), seed
+                    data,
+                    len(features),
+                    seed,
                 )
 
-                X_val, y_val = data["val"]
-                val_loader = make_loader(X_val, y_val)
+                # Evaluate validation predictions.
+                val_loader = make_loader(
+                    X_val, y_val
+                )
 
                 y_true, y_pred = predict(
                     model, val_loader
                 )
-                metrics = evaluate(y_true, y_pred)
+
+                metrics = evaluate(
+                    y_true, y_pred
+                )
 
                 cm = confusion_matrix(
-                    y_true, y_pred, labels=[0, 1, 2]
+                    y_true,
+                    y_pred,
+                    labels=[0, 1, 2],
                 )
 
                 print(
                     f"\n{name} | Seed {seed} | "
                     f"Epoch {best_epoch}"
                 )
+
                 print(
                     "Actual:",
-                    np.bincount(y_true, minlength=3)
+                    np.bincount(
+                        y_true, minlength=3
+                    )
                 )
+
                 print(
                     "Predicted:",
-                    np.bincount(y_pred, minlength=3)
+                    np.bincount(
+                        y_pred, minlength=3
+                    )
                 )
+
                 print("Confusion matrix:")
                 print(cm)
+
                 print(
                     f"Validation macro-F1: "
                     f"{metrics['macro_f1']:.4f}"
@@ -205,18 +251,29 @@ def main():
                     "ticker": ticker,
                     "model": name,
                     "seed": seed,
+                    "train_start": (
+                        train_start or "2017-01-01"
+                    ),
                     "sigma": sigma,
                     "best_epoch": best_epoch,
+                    "training_samples": len(X_train),
                     "validation_samples": len(y_true),
                     **metrics,
                 })
 
-    RESULTS_PATH.parent.mkdir(
-        parents=True, exist_ok=True
+    results_path = Path(results_path)
+
+    results_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
     )
 
     results_df = pd.DataFrame(results)
-    results_df.to_csv(RESULTS_PATH, index=False)
+
+    results_df.to_csv(
+        results_path,
+        index=False,
+    )
 
     print("\n===== MEAN VALIDATION RESULTS =====")
 
@@ -237,8 +294,38 @@ def main():
     )
 
     print(summary.to_string())
-    print(f"\nSaved: {RESULTS_PATH}")
+
+    print(f"\nSaved: {results_path}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--data",
+        default=str(DATA_PATH),
+        help="Path to merged market/news data",
+    )
+
+    parser.add_argument(
+        "--output",
+        default=str(RESULTS_PATH),
+        help="Path to results CSV",
+    )
+
+    parser.add_argument(
+        "--train-start",
+        default=None,
+        help=(
+            "First training date, e.g. 2021-01-01. "
+            "Omit for full-history training."
+        ),
+    )
+
+    args = parser.parse_args()
+
+    main(
+        data_path=args.data,
+        results_path=args.output,
+        train_start=args.train_start,
+    )

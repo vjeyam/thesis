@@ -1,3 +1,5 @@
+import argparse
+
 import pandas as pd
 import numpy as np
 import yfinance as yf
@@ -57,9 +59,15 @@ def download_prices(ticker):
     ]]
 
 
-def main():
+def main(title_filter=False):
     # Load aggregated data
-    news_df = pd.read_parquet(NEWS_PATH)
+    news_path = (
+        "src/data/yahoo_daily_features_title_filtered.parquet"
+        if title_filter
+        else "src/data/yahoo_daily_features.parquet"
+    )
+    
+    news_df = pd.read_parquet(news_path)
     
     news_df["trading_date"] = pd.to_datetime(
         news_df["trading_date"]
@@ -187,9 +195,14 @@ def main():
     
     print("\nFeature validation passed...")
     
-    merged.to_parquet(OUTPUT_PATH, index=False)
+    output_path = (
+        "src/data/stock_news_merged_title_filtered.parquet"
+        if title_filter
+        else "src/data/stock_news_merged.parquet"
+    )
     
-    print("\nCombined dataset saved:", OUTPUT_PATH)
+    merged.to_parquet(output_path, index=False)
+    print("\nCombined dataset saved:", output_path)
     print("\nRows per stock:")
     print(merged.groupby("ticker").size())
 
@@ -206,4 +219,13 @@ def main():
     
     
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--title-filter",
+        action="store_true",
+        help="Use title-filtered Yahoo Finance news",
+    )
+
+    args = parser.parse_args()
+    main(title_filter=args.title_filter)
