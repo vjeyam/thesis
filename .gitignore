@@ -24,6 +24,7 @@ env/
 .ipynb_checkpoints/
 
 # Generated experiment outputs
+/notebook/
 /results/
 /checkpoints/
 /runs/
@@ -33,7 +34,10 @@ env/
 *.ckpt
 *.log
 
-# Large market data arrays (keep ticker and sector CSVs tracked)
+# Data
+*.parquet
+
+# Large market data arrays
 *.npy
 *.npz
 
