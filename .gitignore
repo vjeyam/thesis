@@ -25,7 +25,6 @@ env/
 
 # Generated experiment outputs
 /notebook/
-/results/
 /checkpoints/
 /runs/
 /wandb/
@@ -33,6 +32,13 @@ env/
 *.pth
 *.ckpt
 *.log
+
+# Results
+/results/*
+!/results/aapl_llm_2017_2022/
+/results/aapl_llm_2017_2022/*
+!/results/aapl_llm_2017_2022/aapl_transformer_comparison.csv
+!/results/aapl_llm_2017_2022/article_trading_dates.csv
 
 # Data
 *.parquet
