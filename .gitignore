@@ -24,7 +24,6 @@ env/
 .ipynb_checkpoints/
 
 # Generated experiment outputs
-/notebook/
 /checkpoints/
 /runs/
 /wandb/
@@ -32,6 +31,11 @@ env/
 *.pth
 *.ckpt
 *.log
+
+# Notebook
+/notebook/*
+!/notebook/aapl_llm_sentiment_comparison.ipynb
+!/notebook/transformer_baseline_analysis.ipynb
 
 # Results
 /results/*
