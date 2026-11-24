@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 
 import pandas as pd
+from src.data.universe import load_universe
 
 from src.experiments import train_baseline as baseline
 from src.experiments import train_transformer as transformer
@@ -43,6 +44,7 @@ def main():
                         help="Use the CryptoTrade LSTM adaptation in E1")
     parser.add_argument("--market-news", action="store_true",
                         help="Compare the two-input Transformer with both E1 baselines")
+    parser.add_argument("--config", type=Path)
     parser.add_argument("--data", type=Path,
                         default=Path("src/data/stock_news_merged_title_filtered.parquet"))
     parser.add_argument("--out", type=Path, default=Path("results/paper_experiments"))
@@ -59,6 +61,15 @@ def main():
         parser.error("--market-news is for E1; select the architecture directly for E2")
 
     frame = pd.read_parquet(args.data)
+    tickers = baseline.TICKERS
+    if args.config is not None:
+        tickers, _ = load_universe(args.config)
+
+    missing_tickers = set(tickers) - set(frame["ticker"])
+    if missing_tickers:
+        parser.error(f"Missing tickers in the merged data: {', '.join(sorted(missing_tickers))}")
+
+    frame = frame.loc[frame["ticker"].isin(tickers)].copy()
     missing = set(FEATURES + EMOTIONS) - set(frame.columns)
     if missing:
         raise SystemExit(f"Required columns missing: {sorted(missing)}")
@@ -71,13 +82,42 @@ def main():
         architectures = ["cryptotrade_lstm", "transformer", "market_news_transformer"]
     output = args.out / f"{args.experiment}_{'-'.join(architectures)}_{data_id}.csv"
     args.out.mkdir(parents=True, exist_ok=True)
+    target_dates = pd.to_datetime(frame["target_date"])
+    split = pd.Series("test", index=frame.index)
+    split.loc[target_dates.le(baseline.VAL_END)] = "val"
+    split.loc[target_dates.le(baseline.TRAIN_END)] = "train"
+
+    coverage = (
+        frame.assign(split=split)
+        .groupby(["ticker", "split"])
+        .agg(
+            market_rows=("has_news", "size"),
+            rows_with_news=("has_news", "sum"),
+            article_mentions=("news_count", "sum"),
+        )
+        .reindex(
+            pd.MultiIndex.from_product(
+                [tickers, ["train", "val", "test"]],
+                names=["ticker", "split"],
+            ),
+            fill_value=0,
+        )
+    )
+    coverage_path = args.out / f"{args.experiment}_news_coverage_{data_id}.csv"
+    coverage.to_csv(coverage_path)
+    print(f"Saved coverage by ticker and split to {coverage_path}", flush=True)
+
+    has_news = coverage["rows_with_news"].groupby(level="ticker").sum().gt(0)
     results = pd.read_csv(output) if output.exists() else pd.DataFrame()
     completed = set(results[KEY].itertuples(index=False, name=None)) if len(results) else set()
 
-    for ticker in baseline.TICKERS:
+    for ticker in tickers:
         stock, sigma = baseline.prepare_stock(frame, ticker)
         for variant, inputs, features in variants(stock, args.experiment):
             data = baseline.make_sequences(inputs, features)
+            empty_splits = [split for split in ("train", "val", "test") if not len(data[split][1])]
+            if empty_splits:
+                raise ValueError(f"No sequences for {ticker} in: {', '.join(empty_splits)}")
             for architecture in architectures:
                 for seed in transformer.SEEDS:
                     key = ticker, architecture, variant, seed
@@ -112,7 +152,16 @@ def main():
                     print(f"{key}: val={row['val_macro_f1']:.4f}, test={row['test_macro_f1']:.4f}",
                           flush=True)
     if args.experiment == "e1":
-        print(results.groupby("architecture")[["val_macro_f1", "test_macro_f1"]].mean())
+        metrics = ["val_macro_f1", "test_macro_f1"]
+        ticker_scores = results.groupby(["ticker", "architecture"])[metrics].mean()
+
+        print("\nMean macro-F1 across companies:")
+        print(ticker_scores.groupby(level="architecture").mean())
+
+        by_coverage = ticker_scores.reset_index()
+        by_coverage["retained_news"] = by_coverage["ticker"].map(has_news)
+        print("\nMean macro-F1 by whether a company had any retained news:")
+        print(by_coverage.groupby(["retained_news", "architecture"])[metrics].mean())
     else:
         full = results.loc[results.variant.eq("all_emotions"), ["ticker", "seed", "test_macro_f1"]]
         paired = results.merge(full, on=["ticker", "seed"], suffixes=("", "_full"),

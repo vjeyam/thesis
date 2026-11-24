@@ -1,17 +1,69 @@
-import re
 import argparse
+import re
+from pathlib import Path
 
 import pandas as pd
 import pandas_market_calendars as mcal
 
-INPUT_PATH = "src/data/yahoo_news_cleaned.parquet"
+if __package__:
+    from .universe import ROOT, load_universe
+else:
+    from universe import ROOT, load_universe
 
-TICKERS = ["AAPL", "AMZN", "TSLA"]
 
-TITLE_PATTERNS = {
-    "AAPL": r"\b(?:Apple|AAPL)\b",
-    "AMZN": r"\b(?:Amazon|AMZN)\b",
-    "TSLA": r"\b(?:Tesla|TSLA)\b",
+PILOT_TICKERS = ["AAPL", "AMZN", "TSLA"]
+
+COMPANY_NAMES = {
+    "AAPL": ["Apple"],
+    "MSFT": ["Microsoft"],
+    "NVDA": ["Nvidia"],
+    "GOOGL": ["Alphabet", "Google"],
+    "AMZN": ["Amazon"],
+    "AVGO": ["Broadcom"],
+    "META": ["Meta Platforms", "Meta", "Facebook"],
+    "LLY": ["Eli Lilly"],
+    "BRK-B": ["Berkshire Hathaway", "Berkshire", "BRK.B", "BRK/B"],
+    "TSLA": ["Tesla"],
+    "JPM": ["JPMorgan", "JP Morgan", "J.P. Morgan"],
+    "AMD": ["Advanced Micro Devices"],
+    "V": ["Visa"],
+    "MU": ["Micron Technology", "Micron"],
+    "XOM": ["Exxon Mobil", "ExxonMobil", "Exxon"],
+    "JNJ": ["Johnson & Johnson"],
+    "WMT": ["Walmart", "Wal-Mart"],
+    "MA": ["Mastercard", "MasterCard"],
+    "ABBV": ["AbbVie"],
+    "COST": ["Costco"],
+    "CVX": ["Chevron"],
+    "PG": ["Procter & Gamble", "Procter and Gamble", "P&G"],
+    "KO": ["Coca-Cola", "Coca Cola"],
+    "CSCO": ["Cisco"],
+    "HD": ["Home Depot"],
+    "PLTR": ["Palantir"],
+    "MRK": ["Merck"],
+    "GE": ["General Electric", "GE Aerospace"],
+    "BAC": ["Bank of America"],
+    "UNH": ["UnitedHealth Group", "UnitedHealth"],
+    "PM": ["Philip Morris", "Philip Morris International"],
+    "PANW": ["Palo Alto Networks"],
+    "RTX": ["Raytheon", "Raytheon Technologies", "RTX Corporation"],
+    "INTC": ["Intel"],
+    "TMO": ["Thermo Fisher Scientific", "Thermo Fisher"],
+    "TXN": ["Texas Instruments"],
+    "AMAT": ["Applied Materials"],
+    "WFC": ["Wells Fargo"],
+    "NFLX": ["Netflix"],
+    "AMGN": ["Amgen"],
+    "CAT": ["Caterpillar"],
+    "CRWD": ["CrowdStrike"],
+    "LIN": ["Linde"],
+    "GS": ["Goldman Sachs"],
+    "LRCX": ["Lam Research"],
+    "IBM": ["International Business Machines"],
+    "GILD": ["Gilead Sciences", "Gilead"],
+    "DIS": ["Walt Disney", "Disney"],
+    "ORCL": ["Oracle"],
+    "MS": ["Morgan Stanley"],
 }
 
 SENTIMENT_COLUMNS = [
@@ -33,19 +85,20 @@ EMOTION_COLUMNS = [
 FEATURE_COLUMNS = SENTIMENT_COLUMNS + EMOTION_COLUMNS
 
 
-def is_title_relevant(title, ticker):
-    """Return True when the title names the target company."""
-    if not isinstance(title, str):
-        return False
-
-    pattern = TITLE_PATTERNS.get(ticker)
-
-    if pattern is None:
-        return False
-
-    return bool(
-        re.search(pattern, title, flags=re.IGNORECASE)
-    )
+def make_title_patterns(tickers, news_symbols):
+    patterns = {}
+    for ticker in tickers:
+        names = [re.escape(name) for name in COMPANY_NAMES.get(ticker, [])]
+        symbols = [
+            re.escape(symbol)
+            for symbol, company in news_symbols.items()
+            if company == ticker
+        ]
+        alternatives = symbols + [f"(?i:{name})" for name in names]
+        patterns[ticker] = re.compile(
+            r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)"
+        )
+    return patterns
 
 
 def remove_midnight_articles(df):
@@ -72,8 +125,16 @@ def remove_midnight_articles(df):
     return df.loc[~midnight_mask].copy()
 
 
-def main(title_filter=False, exclude_midnight=False):
-    df = pd.read_parquet(INPUT_PATH)
+def main(title_filter=False, exclude_midnight=False, config=None):
+    if config is None:
+        tickers = PILOT_TICKERS
+        news_symbols = {ticker: ticker for ticker in tickers}
+        data_dir = ROOT / "src/data"
+    else:
+        tickers, news_symbols = load_universe(config)
+        data_dir = ROOT / "src/data" / config.stem
+
+    df = pd.read_parquet(data_dir / "yahoo_news_cleaned.parquet")
 
     # Keep articles with valid publication timestamps
     df["date_publish"] = pd.to_datetime(
@@ -122,7 +183,7 @@ def main(title_filter=False, exclude_midnight=False):
 
     # Keep only our selected stocks
     df = df[
-        df["mentioned_companies"].isin(TICKERS)
+        df["mentioned_companies"].isin(tickers)
     ].copy()
 
     df = df.rename(
@@ -131,20 +192,18 @@ def main(title_filter=False, exclude_midnight=False):
 
     # Filter articles based on title relevance
     print("\nArticles before title filtering:")
-    print(df.groupby("ticker").size().reindex(TICKERS, fill_value=0))
+    print(df.groupby("ticker").size().reindex(tickers, fill_value=0))
 
     if title_filter:
-        df = df[
-            df.apply(
-                lambda row: is_title_relevant(
-                    row["title"], row["ticker"]
-                ),
-                axis=1,
-            )
-        ].copy()
+        patterns = make_title_patterns(tickers, news_symbols)
+        keep = [
+            isinstance(title, str) and bool(patterns[ticker].search(title))
+            for title, ticker in zip(df["title"], df["ticker"])
+        ]
+        df = df.loc[keep].copy()
 
     print("\nArticles after optional filtering:")
-    print(df.groupby("ticker").size().reindex(TICKERS, fill_value=0))
+    print(df.groupby("ticker").size().reindex(tickers, fill_value=0))
 
     # Remove duplicate ticker/article/day combinations
     df = df.drop_duplicates(
@@ -182,7 +241,7 @@ def main(title_filter=False, exclude_midnight=False):
 
     all_rows = pd.MultiIndex.from_product(
         [
-            TICKERS,
+            tickers,
             trading_dates["trading_date"],
         ],
         names=["ticker", "trading_date"],
@@ -220,7 +279,7 @@ def main(title_filter=False, exclude_midnight=False):
     if exclude_midnight:
         suffix += "_no_midnight"
         
-    output_path = f"src/data/yahoo_daily_features{suffix}.parquet"
+    output_path = data_dir / f"yahoo_daily_features{suffix}.parquet"
       
     daily.to_parquet(output_path, index=False)
     print(f"\nSaved: {output_path}")
@@ -248,9 +307,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Exclude articles with potentially imprecise midnight timestamps",
     )
+    parser.add_argument("--config", type=Path)
 
     args = parser.parse_args()
     main(
         title_filter=args.title_filter,
         exclude_midnight=args.exclude_midnight,
+        config=args.config,
     )
