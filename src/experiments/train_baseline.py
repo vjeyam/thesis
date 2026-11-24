@@ -342,20 +342,16 @@ def evaluate(y_true, y_pred):
     }
 
 
-def train_model(data, input_size):
+def train_model(data, input_size, model_factory=None):
     X_train, y_train = data["train"]
     X_val, y_val = data["val"]
 
     train_loader = make_loader(X_train, y_train, shuffle=True)
     val_loader = make_loader(X_val, y_val)
 
-    model = EarlyFusionLSTM(
-        input_size=input_size,
-        hidden_size=128,
-        num_layers=2,
-        dropout=0.2,
-        num_classes=3,
-    ).to(DEVICE)
+    if model_factory is None:
+        model_factory = EarlyFusionLSTM
+    model = model_factory(input_size=input_size).to(DEVICE)
 
     optimizer = torch.optim.Adam(
         model.parameters(),

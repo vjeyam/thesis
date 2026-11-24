@@ -8,7 +8,7 @@ import torch
 
 from sklearn.metrics import confusion_matrix, f1_score
 
-from src.models.attention_transformer import AttentionTransformer
+from src.models.attention import AttentionTransformer
 
 from src.experiments.train_baseline import (
     DATA_PATH,
@@ -44,7 +44,7 @@ PATIENCE = 8
 LEARNING_RATE = 0.0003
 
 
-def train_transformer(data, input_size, seed):
+def train_transformer(data, input_size, seed, model_factory=None):
     set_seed(seed)
     
     X_train, y_train = data["train"]
@@ -55,7 +55,9 @@ def train_transformer(data, input_size, seed):
     )
     val_loader = make_loader(X_val, y_val)
     
-    model = AttentionTransformer(
+    if model_factory is None:
+        model_factory = AttentionTransformer
+    model = model_factory(
         input_size=input_size,
         d_model=64,
         nhead=4,

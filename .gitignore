@@ -34,15 +34,10 @@ env/
 
 # Notebook
 /notebook/*
-!/notebook/aapl_llm_sentiment_comparison.ipynb
 !/notebook/transformer_baseline_analysis.ipynb
 
 # Results
 /results/*
-!/results/aapl_llm_2017_2022/
-/results/aapl_llm_2017_2022/*
-!/results/aapl_llm_2017_2022/aapl_transformer_comparison.csv
-!/results/aapl_llm_2017_2022/article_trading_dates.csv
 
 # Data
 *.parquet
