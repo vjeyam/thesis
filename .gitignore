@@ -51,3 +51,7 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Model experiments
+src/experiments/compare_news_mask.py
+src/models/masked_news_model.py
