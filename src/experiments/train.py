@@ -1,5 +1,3 @@
-"""Train the Transformer and share training helpers across models."""
-
 import copy
 import random
 

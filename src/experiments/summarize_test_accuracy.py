@@ -1,5 +1,3 @@
-"""Report pooled E2a accuracy overall and within each actual class."""
-
 import argparse
 from pathlib import Path
 

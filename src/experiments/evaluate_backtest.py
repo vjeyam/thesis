@@ -1,5 +1,3 @@
-"""Evaluate dated E2a predictions on a next-session open-to-close strategy."""
-
 import argparse
 from pathlib import Path
 
