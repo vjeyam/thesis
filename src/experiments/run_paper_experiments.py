@@ -9,7 +9,7 @@ import torch
 
 from src.data.universe import load_universe
 from src.experiments import train_baseline as baseline
-from src.experiments import train_transformer as transformer
+from src.experiments import train as transformer
 from src.models.lstm import CryptoTradeLSTM
 from src.models.model import PackedMarketNewsTransformer
 
@@ -18,6 +18,19 @@ FEATURES = baseline.PRICE_FEATURES + baseline.NEWS_META + baseline.SENTIMENT_FEA
 EMOTIONS = baseline.EMOTION_FEATURES
 KEY = ["ticker", "architecture", "variant", "seed"]
 SCORE_VARIANTS = ["no_emotion", "emotion_only", "all_emotions"]
+NO_METADATA_FEATURES = {
+    "market_only": baseline.PRICE_FEATURES,
+    "no_emotion": baseline.PRICE_FEATURES + baseline.SENTIMENT_FEATURES,
+    "emotion_only": baseline.PRICE_FEATURES + EMOTIONS,
+    "all_emotions": baseline.PRICE_FEATURES + baseline.SENTIMENT_FEATURES + EMOTIONS,
+}
+
+
+NEWS_ONLY_FEATURES = {
+    "sentiment_only": baseline.SENTIMENT_FEATURES,
+    "emotion_only_no_market": EMOTIONS,
+    "sentiment_emotion_only": baseline.SENTIMENT_FEATURES + EMOTIONS,
+}
 
 
 def save_checkpoint(path, model, metadata, epoch, val_f1):
@@ -37,7 +50,15 @@ def save_checkpoint(path, model, metadata, epoch, val_f1):
     temporary.replace(path)
 
 
-def variants(stock, experiment):
+def variants(stock, experiment, *, no_news_metadata=False, include_news_only=False):
+    if no_news_metadata:
+        for name, features in NO_METADATA_FEATURES.items():
+            yield name, stock, features
+        if include_news_only:
+            for name, features in NEWS_ONLY_FEATURES.items():
+                yield name, stock, features
+        return
+
     yield "all_emotions", stock, FEATURES + EMOTIONS
     if experiment == "e1":
         return
@@ -82,6 +103,7 @@ def main():
         help="Compare the two-input Transformer with both E1 baselines",
     )
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--no-news-metadata", action="store_true")
     parser.add_argument(
         "--score-variants-only",
         action="store_true",
@@ -105,7 +127,12 @@ def main():
         default=Path("src/data/stock_news_merged_title_filtered.parquet"),
     )
     parser.add_argument("--out", type=Path, default=Path("results/paper_experiments"))
+    parser.add_argument("--include-news-only", action="store_true")
     args = parser.parse_args()
+    if args.include_news_only and not args.no_news_metadata:
+        parser.error("--include-news-only requires --no-news-metadata")
+    if args.no_news_metadata and (args.experiment != "e2a" or args.score_variants_only):
+        parser.error("--no-news-metadata requires E2a without --score-variants-only")
 
     if args.score_variants_only and args.experiment != "e2a":
         parser.error("--score-variants-only requires --experiment e2a")
@@ -149,6 +176,8 @@ def main():
         architectures = ["cryptotrade_lstm", "transformer", "market_news_transformer"]
 
     experiment_name = "e2a_scores" if args.score_variants_only else args.experiment
+    if args.no_news_metadata:
+        experiment_name = "e2a_no_news_metadata"
     output = args.out / f"{experiment_name}_{'-'.join(architectures)}_{data_id}.csv"
     if args.config is not None:
         universe_id = sha256(",".join(tickers).encode()).hexdigest()[:8]
@@ -224,9 +253,13 @@ def main():
                 pd.to_datetime(prediction_rows["target_date"]).gt(baseline.VAL_END)
             ]
 
-        for variant, inputs, features in variants(stock, args.experiment):
+        for variant, inputs, features in variants(
+            stock, args.experiment, no_news_metadata=args.no_news_metadata,
+            include_news_only=args.include_news_only,
+        ):
             if args.score_variants_only and variant not in SCORE_VARIANTS:
                 continue
+            market_size = 0 if variant in NEWS_ONLY_FEATURES else len(baseline.PRICE_FEATURES)
             if args.save_checkpoints:
                 data, scaler = baseline.make_sequences(inputs, features, return_scaler=True)
             else:
@@ -249,8 +282,8 @@ def main():
                         metadata = {
                             **dict(zip(KEY, key)),
                             "features": list(features),
-                            "market_size": len(baseline.PRICE_FEATURES),
-                            "news_size": len(features) - len(baseline.PRICE_FEATURES),
+                            "market_size": market_size,
+                            "news_size": len(features) - market_size,
                             "sequence_length": baseline.SEQUENCE_LENGTH,
                             "class_names": list(baseline.CLASS_NAMES),
                             "scaler_mean": scaler.mean_.tolist(),
@@ -272,7 +305,6 @@ def main():
                         model, _, _ = baseline.train_model(data, len(features), model_factory=factory)
                     elif architecture == "market_news_transformer":
                         def make_model(input_size, **kwargs):
-                            market_size = len(baseline.PRICE_FEATURES)
                             return PackedMarketNewsTransformer(market_size, input_size - market_size)
 
                         model, best_epoch = transformer.train_transformer(
@@ -350,6 +382,10 @@ def main():
         variant_order = SCORE_VARIANTS if args.score_variants_only else [
             "market_only", "news_metadata_only", *SCORE_VARIANTS
         ]
+        if args.no_news_metadata:
+            variant_order = list(NO_METADATA_FEATURES)
+        if args.include_news_only:
+            variant_order += list(NEWS_ONLY_FEATURES)
         scores = results.groupby(["ticker", "variant"])[metrics].mean()
         print("\nMean macro-F1 across seeds for each ticker:")
         print(scores.unstack("variant").reindex(columns=pd.MultiIndex.from_product(

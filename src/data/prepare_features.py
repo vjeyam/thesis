@@ -2,6 +2,8 @@ import argparse
 import re
 from pathlib import Path
 
+import yaml
+
 import pandas as pd
 import pandas_market_calendars as mcal
 
@@ -132,7 +134,8 @@ def main(title_filter=False, exclude_midnight=False, config=None):
         data_dir = ROOT / "src/data"
     else:
         tickers, news_symbols = load_universe(config)
-        data_dir = ROOT / "src/data" / config.stem
+        settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+        data_dir = ROOT / "src/data" / settings.get("data_subdir", config.stem)
 
     df = pd.read_parquet(data_dir / "yahoo_news_cleaned.parquet")
 

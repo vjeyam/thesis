@@ -1,6 +1,8 @@
 import argparse
 from pathlib import Path
 
+import yaml
+
 import numpy as np
 import pandas as pd
 
@@ -19,7 +21,8 @@ def main(title_filter=False, config=None):
         data_dir = ROOT / "src/data"
     else:
         tickers, _ = load_universe(config)
-        data_dir = ROOT / "src/data" / config.stem
+        settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+        data_dir = ROOT / "src/data" / settings.get("data_subdir", config.stem)
 
     suffix = "_title_filtered" if title_filter else ""
     news_df = pd.read_parquet(data_dir / f"yahoo_daily_features{suffix}.parquet")

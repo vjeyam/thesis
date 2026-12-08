@@ -15,8 +15,6 @@ from sklearn.metrics import (
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.models.early_fusion_lstm import EarlyFusionLSTM
-
 
 DATA_PATH = Path("src/data/stock_news_merged.parquet")
 RESULTS_PATH = Path("results/model_a_returns_sqrt_weighted.csv")

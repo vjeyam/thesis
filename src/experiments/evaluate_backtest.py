@@ -6,8 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.experiments.train_baseline import evaluate
-
+from src.metrics import evaluate
 
 KEY = ["ticker", "architecture", "variant", "seed"]
 DATES = ["trading_date", "target_date"]
