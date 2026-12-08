@@ -24,8 +24,6 @@ env/
 .ipynb_checkpoints/
 
 # Generated experiment outputs
-/notebook/
-/results/
 /checkpoints/
 /runs/
 /wandb/
@@ -33,6 +31,13 @@ env/
 *.pth
 *.ckpt
 *.log
+
+# Notebook
+/notebook/*
+!/notebook/transformer_baseline_analysis.ipynb
+
+# Results
+/results/*
 
 # Data
 *.parquet
@@ -46,3 +51,7 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Model experiments
+src/experiments/compare_news_mask.py
+src/models/masked_news_model.py

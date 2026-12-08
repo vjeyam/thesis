@@ -1,75 +1,76 @@
+import argparse
 from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
 
-TICKERS = ["AAPL", "AMZN", "TSLA"]
+if __package__:
+    from .universe import DEFAULT_CONFIG, ROOT, load_universe
+else:
+    from universe import DEFAULT_CONFIG, ROOT, load_universe
+
 
 START_DATE = "2017-01-01"
 END_DATE = "2024-01-01"
-
-OUTPUT_DIR = Path("src/data/market")
+OUTPUT_DIR = ROOT / "src/data/sp500_top50/market"
 
 
 def download_prices(ticker):
-    print(f"Downloading {ticker}...")
-    
-    stock = yf.Ticker(ticker)
-    
-    df = stock.history(
+    print(f"Downloading {ticker}...", flush=True)
+    frame = yf.Ticker(ticker).history(
         start=START_DATE,
         end=END_DATE,
         auto_adjust=True,
         actions=False,
     )
-    
-    if df.empty:
-        raise ValueError(
-            f"No market data returned for {ticker}"
-        )
+    if frame.empty:
+        raise ValueError(f"No market data returned for {ticker}")
 
-    df = df.reset_index()
-
-    df["trading_date"] = pd.to_datetime(
-        df["Date"]
-    ).dt.date
-
-    df["ticker"] = ticker
-
-    df = df.rename(columns={
+    frame = frame.reset_index()
+    frame["trading_date"] = pd.to_datetime(frame["Date"]).dt.date
+    frame["ticker"] = ticker
+    frame = frame.rename(columns={
         "Open": "open",
         "High": "high",
         "Low": "low",
         "Close": "close",
         "Volume": "volume",
     })
-
-    df = df[[
-        "ticker",
-        "trading_date",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
+    return frame[[
+        "ticker", "trading_date", "open", "high", "low", "close", "volume"
     ]]
-
-    return df
 
 
 def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--out", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
 
-    for ticker in TICKERS:
-        df = download_prices(ticker)
+    tickers, _ = load_universe(args.config)
+    args.out.mkdir(parents=True, exist_ok=True)
 
-        path = OUTPUT_DIR / f"{ticker}.parquet"
+    failures = []
+    for ticker in tickers:
+        path = args.out / f"{ticker}.parquet"
+        if args.resume and path.is_file():
+            continue
 
-        df.to_parquet(path, index=False)
+        try:
+            frame = download_prices(ticker)
+        except Exception as error:
+            failures.append(ticker)
+            print(f"{ticker}: {error}", flush=True)
+            continue
 
-        print(
-            f"Saved {len(df):,} rows to {path}"
-        )
+        temporary = path.with_suffix(".tmp")
+        frame.to_parquet(temporary, index=False)
+        temporary.replace(path)
+        print(f"Saved {len(frame):,} rows to {path}", flush=True)
+
+    if failures:
+        raise SystemExit(f"Price downloads failed for: {', '.join(failures)}")
 
 
 if __name__ == "__main__":

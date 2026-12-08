@@ -1,88 +1,38 @@
 import argparse
-
-import pandas as pd
-import numpy as np
-import yfinance as yf
-
 from pathlib import Path
 
-NEWS_PATH = "src/data/yahoo_daily_features.parquet"
-OUTPUT_PATH = "src/data/stock_news_merged.parquet"
-MARKET_DIR = Path("src/data/market")
+import yaml
 
-TICKERS = ["AAPL", "AMZN", "TSLA"]
+import numpy as np
+import pandas as pd
 
-START_DATE = "2017-01-01"
-END_DATE = "2024-01-01"
-
-
-def download_prices(ticker):
-    print(f"Downloading historical prices for {ticker}...")
-    
-    stock = yf.Ticker(ticker)
-    
-    df = stock.history(
-        start=START_DATE,
-        end=END_DATE,
-        auto_adjust=True,
-        actions=False,
-    )
-    
-    if df.empty:
-        raise ValueError(f"No price data found for {ticker}")
-    
-    df = df.reset_index()
-    
-    # Convert the trading timestamp into a calendar date
-    df["trading_date"] = pd.to_datetime(
-        df["Date"]
-    ).dt.date
-    
-    df["ticker"] = ticker
-    
-    df = df.rename(columns={
-        "Open": "open",
-        "High": "high",
-        "Low": "low",
-        "Close": "close",
-        "Volume": "volume",
-    })
-    
-    return df[[
-        "ticker",
-        "trading_date",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-    ]]
+if __package__:
+    from .universe import ROOT, load_universe
+else:
+    from universe import ROOT, load_universe
 
 
-def main(title_filter=False):
-    # Load aggregated data
-    news_path = (
-        "src/data/yahoo_daily_features_title_filtered.parquet"
-        if title_filter
-        else "src/data/yahoo_daily_features.parquet"
-    )
-    
-    news_df = pd.read_parquet(news_path)
-    
-    news_df["trading_date"] = pd.to_datetime(
-        news_df["trading_date"]
-    ).dt.date
-    
-    # Download historcial OHLCV for all stocks
+PILOT_TICKERS = ["AAPL", "AMZN", "TSLA"]
+
+
+def main(title_filter=False, config=None):
+    if config is None:
+        tickers = PILOT_TICKERS
+        data_dir = ROOT / "src/data"
+    else:
+        tickers, _ = load_universe(config)
+        settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+        data_dir = ROOT / "src/data" / settings.get("data_subdir", config.stem)
+
+    suffix = "_title_filtered" if title_filter else ""
+    news_df = pd.read_parquet(data_dir / f"yahoo_daily_features{suffix}.parquet")
+    news_df["trading_date"] = pd.to_datetime(news_df["trading_date"]).dt.date
+
     prices_df = pd.concat(
-    [
-        pd.read_parquet(
-            MARKET_DIR / f"{ticker}.parquet"
-        )
-        for ticker in TICKERS
-    ],
-    ignore_index=True,
-)
+        [pd.read_parquet(data_dir / "market" / f"{ticker}.parquet") for ticker in tickers],
+        ignore_index=True,
+    )
+    prices_df["trading_date"] = pd.to_datetime(prices_df["trading_date"]).dt.date
     
     # Keep every available market session
     merged = prices_df.merge(
@@ -195,11 +145,7 @@ def main(title_filter=False):
     
     print("\nFeature validation passed...")
     
-    output_path = (
-        "src/data/stock_news_merged_title_filtered.parquet"
-        if title_filter
-        else "src/data/stock_news_merged.parquet"
-    )
+    output_path = data_dir / f"stock_news_merged{suffix}.parquet"
     
     merged.to_parquet(output_path, index=False)
     print("\nCombined dataset saved:", output_path)
@@ -226,6 +172,7 @@ if __name__ == "__main__":
         action="store_true",
         help="Use title-filtered Yahoo Finance news",
     )
-
+    parser.add_argument("--config", type=Path)
+    
     args = parser.parse_args()
-    main(title_filter=args.title_filter)
+    main(title_filter=args.title_filter, config=args.config)
