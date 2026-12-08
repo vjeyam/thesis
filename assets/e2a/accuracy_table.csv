@@ -1,0 +1,5 @@
+Model inputs,Overall,Down,Neutral,Up
+Market only,79.4810,5.5764,95.0510,5.9507
+Market + sentiment,79.5619,5.7018,95.0453,6.7247
+Market + emotion,79.1762,6.3910,94.4800,7.0150
+Market + both,79.7857,5.9524,95.3625,6.1442

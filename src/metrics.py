@@ -1,5 +1,3 @@
-"""Classification metrics shared by the thesis experiments."""
-
 from sklearn.metrics import (
     accuracy_score,
     balanced_accuracy_score,

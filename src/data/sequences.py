@@ -1,5 +1,3 @@
-"""Build the chronological datasets shared by the thesis models."""
-
 from pathlib import Path
 
 import numpy as np

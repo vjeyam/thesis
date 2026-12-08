@@ -1,10 +1,3 @@
-"""
-python -m src.experiments.run_emotion_ablation \
-  --config config/sp100_train_news_gt5.yaml \
-  --data src/data/sp100/stock_news_merged_title_filtered.parquet \
-  --baseline results/e2a_sp100_no_metadata/e2a_no_news_metadata_market_news_transformer_6f189d270100_a2e322d5.csv \
-  --out results/e2b_emotion_ablation
-"""
 import argparse
 from hashlib import sha256
 from pathlib import Path

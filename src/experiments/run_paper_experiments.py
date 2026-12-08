@@ -1,5 +1,3 @@
-"""Compare the existing architectures and ablate dataset-provided emotions."""
-
 import argparse
 from hashlib import sha256
 from pathlib import Path

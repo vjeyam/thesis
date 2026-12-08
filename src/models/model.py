@@ -1,4 +1,3 @@
-"""Encode market history before fusing it with aligned daily news features."""
 import torch
 from torch import nn
 
