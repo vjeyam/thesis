@@ -36,6 +36,9 @@ env/
 /notebook/*
 !/notebook/transformer_baseline_analysis.ipynb
 
+# Notebook results
+/assets/*.pdf
+
 # Results
 /results/*
 
