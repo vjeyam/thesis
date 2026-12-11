@@ -1,0 +1,11 @@
+annotation,label,count,share_pct,articles_included,articles_in_corpus,missing_or_invalid,ties
+sentiment,negative,10357,16.771926,61752,61752,0,0
+sentiment,neutral,18516,29.984454,61752,61752,0,0
+sentiment,positive,32879,53.243620,61752,61752,0,0
+emotion,anger,1909,3.091398,61752,61752,0,0
+emotion,disgust,531,0.859891,61752,61752,0,0
+emotion,fear,4891,7.920391,61752,61752,0,0
+emotion,joy,4397,7.120417,61752,61752,0,0
+emotion,sadness,2304,3.731053,61752,61752,0,0
+emotion,surprise,1294,2.095479,61752,61752,0,0
+emotion,neutral,46426,75.181371,61752,61752,0,0

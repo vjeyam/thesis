@@ -1,3 +1,10 @@
+"""
+python -m src.experiments.run_emotion_ablation \
+  --config config/sp100_train_news_gt5.yaml \
+  --data src/data/sp100/stock_news_merged_title_filtered.parquet \
+  --baseline results/e2a_sp100_no_metadata/e2a_no_news_metadata_market_news_transformer_6f189d270100_a2e322d5.csv \
+  --out results/e2b_emotion_ablation
+"""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -13,7 +20,6 @@ from src.data.sequences import (
 )
 from src.data.universe import load_universe
 from src.experiments.train import SEEDS, predict, train_transformer
-from src.metrics import evaluate
 from src.models.model import PackedMarketNewsTransformer
 
 
@@ -30,6 +36,28 @@ def remove_emotion(stock, omitted):
     ablated.loc[~news, remaining] = 0.0
 
     return ablated, PRICE_FEATURES + remaining
+
+
+def summarize_accuracy(results, baseline):
+    matched = results.merge(
+        baseline[["test_accuracy"]].rename(columns={"test_accuracy": "full_accuracy"}),
+        on=["ticker", "seed"],
+        how="left",
+        validate="many_to_one",
+    )
+    if matched[["full_accuracy", "test_accuracy"]].isna().any().any():
+        raise ValueError("Every saved run must have a test accuracy and a matching baseline.")
+
+    summary = matched.groupby("omitted_emotion").agg(
+        full_test_accuracy_pct=("full_accuracy", "mean"),
+        ablated_test_accuracy_pct=("test_accuracy", "mean"),
+    )
+    summary[["full_test_accuracy_pct", "ablated_test_accuracy_pct"]] *= 100
+    full = summary["full_test_accuracy_pct"]
+    summary["relative_change_pct"] = (
+        (summary["ablated_test_accuracy_pct"] - full) / full.where(full.ne(0)) * 100
+    )
+    return summary.sort_values("relative_change_pct")
 
 
 def main(argv=None):
@@ -56,29 +84,43 @@ def main(argv=None):
     expected_pairs = pd.MultiIndex.from_product(
         [tickers, SEEDS], names=["ticker", "seed"]
     )
-    if set(baseline.index) != set(expected_pairs) or baseline["test_macro_f1"].isna().any():
+    if set(baseline.index) != set(expected_pairs) or baseline["test_accuracy"].isna().any():
         parser.error("The baseline must contain all requested market + emotion stock–seed runs.")
 
-    frame = pd.read_parquet(args.data)
     args.out.mkdir(parents=True, exist_ok=True)
     results_path = args.out / f"ablation_{data_id}_{cohort_id}.csv"
     results = pd.read_csv(results_path) if results_path.exists() else pd.DataFrame()
 
     keys = ["ticker", "seed", "omitted_emotion"]
+    if not results.empty and results.duplicated(keys).any():
+        parser.error("The saved ablation CSV contains duplicate stock–seed–emotion runs.")
     completed = (
         set(results[keys].itertuples(index=False, name=None))
         if not results.empty
         else set()
     )
+    expected_runs = {
+        (ticker, seed, emotion)
+        for ticker, seed in expected_pairs
+        for emotion in EMOTION_FEATURES
+    }
+    if completed - expected_runs:
+        parser.error("The saved ablation CSV contains runs outside the requested experiment.")
+    pending_runs = expected_runs - completed
+    pending_tickers = {ticker for ticker, _, _ in pending_runs}
+    if pending_runs:
+        frame = pd.read_parquet(args.data)
 
     def make_model(input_size, **kwargs):
         market_size = len(PRICE_FEATURES)
         return PackedMarketNewsTransformer(market_size, input_size - market_size)
 
     for ticker in tickers:
+        if ticker not in pending_tickers:
+            continue
         stock, sigma = prepare_stock(frame, ticker)
         for omitted in EMOTION_FEATURES:
-            pending = [seed for seed in SEEDS if (ticker, seed, omitted) not in completed]
+            pending = [seed for seed in SEEDS if (ticker, seed, omitted) in pending_runs]
             if not pending:
                 continue
 
@@ -91,8 +133,6 @@ def main(argv=None):
                     data, len(features), seed, model_factory=make_model
                 )
                 actual, predicted = predict(model, test_loader)
-                metrics = evaluate(actual, predicted)
-                full_f1 = baseline.loc[(ticker, seed), "test_macro_f1"]
 
                 row = {
                     "ticker": ticker,
@@ -100,9 +140,7 @@ def main(argv=None):
                     "omitted_emotion": omitted,
                     "best_epoch": best_epoch,
                     "training_sigma": sigma,
-                    "full_test_macro_f1": full_f1,
-                    "macro_f1_drop": full_f1 - metrics["macro_f1"],
-                    **{f"test_{name}": value for name, value in metrics.items()},
+                    "test_accuracy": float((actual == predicted).mean()),
                 }
 
                 results = pd.concat([results, pd.DataFrame([row])], ignore_index=True)
@@ -110,23 +148,23 @@ def main(argv=None):
                 results.to_csv(temporary, index=False)
                 temporary.replace(results_path)
                 print(
-                    f"{ticker} seed {seed} without {omitted}: {row['macro_f1_drop']:+.4f}",
+                    f"{ticker} seed {seed} without {omitted}: "
+                    f"test accuracy {row['test_accuracy']:.2%}",
                     flush=True,
                 )
 
-    summary = (
-        results.groupby("omitted_emotion")
-        .agg(
-            mean_full_macro_f1=("full_test_macro_f1", "mean"),
-            mean_ablated_macro_f1=("test_macro_f1", "mean"),
-            mean_macro_f1_drop=("macro_f1_drop", "mean"),
-            runs_with_drop=("macro_f1_drop", lambda scores: scores.gt(1e-12).sum()),
-            runs=("macro_f1_drop", "size"),
-        )
-        .sort_values("mean_macro_f1_drop", ascending=False)
+    summary = summarize_accuracy(results, baseline)
+    summary_path = results_path.with_stem(f"{results_path.stem}_accuracy_summary")
+    summary.to_csv(summary_path)
+    print(
+        summary[["full_test_accuracy_pct", "ablated_test_accuracy_pct", "relative_change_pct"]]
+        .to_string(formatters={
+            "full_test_accuracy_pct": "{:.2f}%".format,
+            "ablated_test_accuracy_pct": "{:.2f}%".format,
+            "relative_change_pct": "{:+.2f}%".format,
+        })
     )
-    summary.to_csv(results_path.with_stem(f"{results_path.stem}_summary"))
-    print(summary.to_string(float_format="{:.4f}".format))
+    print(f"Saved accuracy summary to {summary_path}")
 
 
 if __name__ == "__main__":

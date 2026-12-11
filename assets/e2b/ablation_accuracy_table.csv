@@ -1,0 +1,8 @@
+Emotion removed,Full test accuracy (%),Test accuracy after removal (%),Change vs. full model (%)
+Fear,79.176190,78.747619,-0.541288
+Disgust,79.176190,78.933333,-0.306730
+Anger,79.176190,79.152381,-0.030072
+Sadness,79.176190,79.261905,0.108258
+Surprise,79.176190,79.347619,0.216515
+Joy,79.176190,79.371429,0.246587
+Neutral,79.176190,79.633333,0.577374
